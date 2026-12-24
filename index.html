@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Bean Run</title>
 <style>
@@ -7,8 +7,45 @@
 body{margin:0;background:#66d7ff;overflow:hidden}
 canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated;cursor:pointer}
 span{position:absolute;left:-9999px}
-</style>
-<canvas role="button" tabindex="0" aria-label="Bean Run. Hold anywhere or hold Space to run. Release and hold again after being eaten to replay."></canvas>
+:root{--ink:#291c36;--sun:#ffda42;--border:clamp(2px,.5vmin,4px)}
+body,button{font:bold clamp(14px,2.4vmin,21px) 'Courier New',monospace;color:var(--ink)}
+button,.wallet{border:var(--border) solid var(--ink);border-radius:8px;background:var(--sun);box-shadow:inset 0 3px #ffffff90,inset 0 -5px #0002,0 4px var(--ink);padding:.52em .85em;cursor:pointer}
+button:active,.down{transform:translateY(4px);box-shadow:inset 0 3px #0002}
+button:disabled{cursor:default;background:#dfc9b4;color:#705967}
+header,nav,.row,.bar,.wallet{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header,nav{position:fixed;left:50%;transform:translate(-50%);width:92%;pointer-events:none}
+button,.wallet{pointer-events:auto}
+header{top:max(2dvh,env(safe-area-inset-top));width:94%}
+.wallet{background:#fffbe4;cursor:default}
+.money{display:inline-block;width:.94em;height:.94em;background:#ffcb16;box-shadow:inset 2px 2px #fff286,inset -2px -2px #f38a17;border:2px solid var(--ink);border-radius:50%}
+nav{top:85%;transform:translate(-50%,-50%);max-width:800px;gap:clamp(6px,2vw,24px)}
+nav button{height:clamp(48px,13dvh,90px);padding:0 2px;font-size:clamp(15px,min(4.6vw,4.7dvh),29px);flex:1}
+#run{flex:1.6}#jump{background:#97ed77}#item{background:#ff9877}
+#item.empty{background:#e2c7bf}
+small{display:block;font-size:.57em;margin-top:.3em}
+dialog{background:#fff3ce;border:4px solid var(--ink);border-radius:14px;box-shadow:0 6px var(--ink);width:min(90vw,500px);padding:0;max-height:90dvh;color:var(--ink);overscroll-behavior:contain}
+dialog,dialog *{touch-action:pan-y}
+dialog::backdrop{background:#201531a8}
+.bar{position:sticky;top:0;background:#ffda42;padding:10px 4%;border-bottom:3px solid;z-index:1}
+.bar button{padding:.3em .6em;background:#ff9877}
+.row{padding:12px 4%;border-bottom:2px dashed #dab887}
+.row div{flex:1}
+.row button{min-width:6em;font-size:.88em;padding:.7em .4em}
+.row small,footer{font-size:.76em;line-height:1.25}
+footer{padding:12px;text-align:center}
+svg{width:2.1em;flex:none}
+@media(max-height:480px){header{top:5px}header>*{padding:5px 10px!important}nav button{min-height:42px}nav{width:86%}}
+@media(pointer:coarse){nav small{display:none}}
+</style></head><body>
+<canvas aria-label="Bean Run. Hold to run, jump over crates and collect coins."></canvas>
+<header><div class="wallet"><i class="money"></i><b id="cash">0</b></div><button id="shop">SHOP</button></header>
+<nav>
+<button id="run"><b id="action">HOLD TO RUN</b><small>SPACE</small></button>
+<button id="jump">JUMP<small>↑ / W</small></button>
+<button id="item" class="empty">ITEM ×0</button>
+</nav>
+<dialog id="store" aria-label="Shop"><div class="bar">SHOP<div class="wallet"><i class="money"></i><b id="balance"></b></div><button id="close" aria-label="Close shop">X</button></div>
+<section id="stock"></section><footer id="note">Shoes last forever. Grenades are single use.</footer></dialog>
 <span aria-live="polite"></span>
 <script>
 const c=document.querySelector('canvas'),g=c.getContext('2d'),ink='#291c36',white='#fffbe4',gold='#ffda42'
@@ -102,9 +139,9 @@ function bean(x,bite){
 }
 function duck(x,scale){
  g.save();g.translate(Math.round(x),Y);g.scale(S,S)
- oval(0,0,13,2,'#52862a')
+ oval(0,0,13,2,'#52862a');g.translate(0,-Math.round(lift))
  g.translate(0,-14);g.scale(scale,scale);g.translate(0,14)
- let run=mode==='run'&&held,phase=run?Math.sin(t*26):0
+ let run=mode==='run'&&held&&t>=stun,phase=run?Math.sin(t*26):0
  for(let d of [-1,1]){
  let a=d*(4+phase*6)
  box(a-2,-6,4,6,ink);box(a-2,-3,8,4,ink);box(a,-2,5,2,'#ff9624')}
@@ -119,45 +156,177 @@ function duck(x,scale){
  if(run)for(let i=0;i<3;i++)oval(-17-mod(t*66+i*8,24),-2-i*2,2,1,white)
  g.restore()
 }
+const $=id=>document.getElementById(id)
+const shoes=[['Barefoot',0,0,'#ffa625'],['Temu',10,10,'#ff781e'],['Skechers',35,20,'#67c7fb'],['Adidas',80,30,'#a47bfa'],['Nike',150,40,'#ff4161'],['Gucci',300,55,gold]]
+const price=500,key='bean-run-v2'
+let save={cash:0,owned:[0],shoe:0,bombs:0}
+try{Object.assign(save,JSON.parse(localStorage.getItem(key)))}catch{}
+function sync(){
+ $('cash').textContent=$('balance').textContent=save.cash
+ $('item').classList.toggle('empty',!save.bombs)
+ $('item').innerHTML=(save.bombs?'BOMB':'ITEM')+' ×'+save.bombs+'<small>G</small>'
+ try{localStorage.setItem(key,JSON.stringify(save))}catch{$('note').textContent='Storage unavailable. Purchases last this session.'}
+}
+sync()
+function catalog(){
+ $('stock').replaceChildren()
+ for(let i=0;i<=shoes.length;i++){
+ const bomb=i===shoes.length,[name,cost,boost,col]=shoes[i]||['Grenade',price,0,'#71914c']
+ const owned=save.owned.includes(i),equipped=i===save.shoe
+ let row=document.createElement('div');row.className='row'
+ row.innerHTML='<svg viewBox="0 0 24 20" stroke="'+ink+'" stroke-width="2" fill="'+col+'">'+(bomb?'<path d="M10 6V2H16L21 8M7 6H16L19 10V16L15 19H8L4 15V10Z"/><path d="M7 12H16M11 8V17"/>':'<path d="M2 5H7L9 8H12V5H15L19 11L22 12V17H2Z"/><path d="M3 14H21M12 10H16" stroke="white"/>')+'</svg><div>'+name+'<small>'+(bomb?'Drop to win · ×'+save.bombs:'+'+boost+'% speed')+'</small></div>'
+ let btn=document.createElement('button')
+ btn.innerHTML=equipped?'ON':owned?'EQUIP':'<i class="money"></i> '+cost
+ btn.disabled=equipped||(!owned&&save.cash<cost)
+ btn.onclick=()=>{
+ if(!owned){
+ if(save.cash<cost)return
+ save.cash-=cost
+ if(bomb)save.bombs++
+ else save.owned.push(i)
+ }
+ if(!bomb)save.shoe=i
+ sync();catalog()
+ }
+ row.append(btn);$('stock').append(row)
+ }
+}
+function shop(){
+ if(mode==='run'||mode==='blast'||$('store').open)return
+ catalog();$('store').showModal()
+}
+$('shop').onclick=shop;$('close').onclick=()=>$('store').close()
+let lift=0,jumpTime=-1,stun=0,gain=0,objects=[],next=0,blastX=0,hitX=0
+const runners=new Set()
+function state(value){
+ mode=value
+ $('shop').hidden=mode==='run'||mode==='blast'
+ $('action').textContent=mode==='ready'?'HOLD TO RUN':mode==='run'?'HOLD TO RUN':mode==='blast'?'BOOM!':'HOLD TO RETRY'
+}
+function press(id){
+ if($('store').open||mode==='blast')return
+ if(mode!=='run'){
+ if(mode!=='ready'&&t-end<.3)return
+ state('run');start=last=performance.now()/1000;progress=0;duration=(3+Math.random()*2)*(1+shoes[save.shoe][2]/200)
+ lift=gain=stun=0;jumpTime=-1;objects=[];next=distance+34
+ }
+ runners.add(id);held=true;$('run').classList.add('down')
+}
+function release(id){
+ runners.delete(id);held=runners.size>0
+ if(!held)$('run').classList.remove('down')
+}
+function jump(){
+ if(mode==='run'&&jumpTime<0&&t>=stun)jumpTime=performance.now()/1000
+}
+function item(){
+ if(mode!=='run'){shop();return}
+ if(!save.bombs)return
+ save.bombs--;sync();end=performance.now()/1000
+ blastX=player();hitX=enemy();state('blast')
+}
+function player(){return mode==='ready'?W*.72:Math.max(101,W*.56)}
+function enemy(){
+ let p=Math.min(1,progress),a=mode==='ready'?W*.26:Math.max(40,W*.17)
+ return a+(player()-a-9)*(.55*p+.45*p**4)
+}
+function coin(x,y){
+ oval(x,y,5,6,ink);oval(x,y,4,5,'#ff9418');oval(x,y-1,4,4,gold);box(x-2,y-4,2,5,white)
+}
+function crate(x){
+ box(x-9,Y-18,18,18,ink);box(x-7,Y-16,14,14,'#f6994d');box(x-5,Y-14,10,10,'#984433')
+ for(let k=0;k<11;k++){box(x-6+k,Y-15+k,2,2,'#ffd17c');box(x+4-k,Y-15+k,2,2,'#ffd17c')}
+}
+function update(dt){
+ const speed=Math.min(128,W*.48)*(1+shoes[save.shoe][2]/100)
+ const moving=held&&t>=stun
+ progress+=dt*(moving?1:2.4)/duration
+ if(moving)distance+=dt*speed
+ if(jumpTime>=0){
+ let u=Math.max(0,(t-jumpTime)/.8)
+ lift=4*46*u*(1-u)
+ if(u>=1){lift=0;jumpTime=-1}
+ }
+ while(next<distance+W){
+ const gap=Math.max(170,speed*1.25)
+ for(let j=0;j<3;j++)objects.push({at:next+j*21,h:16})
+ objects.push({at:next+gap*.68,block:true})
+ for(let j=-1;j<=1;j++)objects.push({at:next+gap*.68+j*17,h:59-6*Math.abs(j)})
+ next+=gap
+ }
+ objects=objects.filter(o=>{
+ let dx=o.at-distance
+ if(o.block){
+ if(Math.abs(dx)<16&&lift<17&&!o.hit){
+ o.hit=true;stun=t+.27;progress+=.065
+ }
+ }else if(Math.abs(dx)<14&&Math.abs(lift+16-o.h)<20){
+ save.cash++;gain++;sync();return false
+ }
+ return dx>-player()-20
+ })
+ if(progress>=1){lift=0;state('over');end=t;sync();document.querySelector('span').textContent='Eaten! '+gain+' coins.'}
+}
+function explode(){
+ let u=(t-end)/.48
+ if(u<1){
+ bean(hitX,0)
+ let x=blastX+(hitX-blastX)*u,y=Y-8-4*42*u*(1-u)-lift*(1-u)
+ box(x-2,y-9,5,5,ink);oval(x,y,6,7,ink);oval(x,y,4,5,'#7eb245');box(x-1,y-10,7,2,gold)
+ }else{
+ let v=(u-1)*1.2
+ for(let j=0;j<22;j++){
+ let angle=j*2.4,r=(24+j%6*9)*v
+ oval(hitX+r*Math.cos(angle),Y-33+r*Math.sin(angle),Math.max(1,Math.round(20*(1-v))),Math.max(1,Math.round(20*(1-v))),[gold,'#ff6734',white][j%3])
+ }
+ if(v>=1){state('win');end=t;document.querySelector('span').textContent='You win!'}
+ }
+}
 function frame(now){
  t=now/1000
- let dt=Math.max(0,t-last);last=t
- if(mode==='run'){
- progress+=dt*(held?1:2.6)/duration
- if(held)distance+=dt*140
- if(progress>=1){mode='over';end=t;document.querySelector('span').textContent='Eaten! Hold to try again.'}
- }
+ let dt=Math.max(0,Math.min(.06,t-last));last=t
+ if(mode==='run')update(dt)
  scene()
- let p=Math.min(1,progress),a=W*.26,b=W*.72
- bean(a+(b-a-9*S)*(.55*p+.45*p**4),Math.max(0,(p-.79)/.21))
- if(mode!=='over')duck(b,Math.min(1,(1-p)*14))
- if(mode!=='run'){
- let msg=mode==='ready'?'BEAN RUN':'EATEN!'
- let z=Math.max(2,Math.floor(Math.min(W*.89/(msg.length*6-1),H*.158/7)))
- label(msg,Math.round(H*.19-4*z),z,true)
- }else{
- g.textAlign='center';g.font='bold 18px monospace';g.lineWidth=4;g.strokeStyle=ink;g.fillStyle=white
- let s=(t-start).toFixed(2)+'s';g.strokeText(s,W/2,H*.21);g.fillText(s,W/2,H*.21)
+ if(mode==='run'){
+ for(let o of objects){
+ let x=player()+o.at-distance
+ if(o.block){if(!o.hit)crate(x)}
+ else coin(x,Y-o.h)
  }
- let str=mode==='ready'?'HOLD TO RUN':mode==='over'?'HOLD TO RETRY':held?'RUN!':'HOLD TO RUN'
- let z=W>=310&&H>=230?2:1,w=(str.length*6-1)*z+34,h=7*z+18,x=(W-w)/2,y=Math.round(H*.865-h/2)+(held&&mode==='run'?3:0)
- box(x-2,y+1,w+4,h+4,ink);box(x+1,y-2,w-2,h+10,ink)
- box(x,y+3,w,h,'#ed8127');box(x,y,w,h-1,gold);box(x+2,y,w-4,2,'#fff397')
- label(str,y+8,z)
+ }
+ if(mode==='blast'){explode();lift=Math.max(0,lift-dt*150)}
+ else if(mode!=='win')bean(enemy(),Math.max(0,Math.min(1,(progress-.79)/.21)))
+ if(mode!=='over'&&(mode!=='run'||stun<=t||Math.floor(t*20)%2))duck(player(),mode==='run'?Math.min(1,(1-progress)*14):1)
+ if(mode!=='run'&&mode!=='blast'){
+ let msg=mode==='ready'?'BEAN RUN':mode==='win'?'YOU WIN!':'EATEN!'
+ let z=Math.max(2,Math.floor(Math.min(W*.89/(msg.length*6-1),H*.135/7)))
+ label(msg,Math.round(H*.237-4*z),z,true)
+ }else{
+ g.textAlign='center';g.font='bold 14px monospace';g.lineWidth=4;g.strokeStyle=ink;g.fillStyle=white
+ let s='+'+gain
+ g.strokeText(s,W/2,H*.12);g.fillText(s,W/2,H*.12)
+ }
  requestAnimationFrame(frame)
 }
-function press(){
- if(held)return
- held=true
- if(mode==='ready'||(mode==='over'&&t-end>.32)){
- mode='run';start=last=performance.now()/1000;progress=0;duration=3+Math.random()*2
- }}
-onpointerdown=e=>{if(e.isPrimary&&e.button===0)press()}
-onpointerup=onpointercancel=e=>{if(e.isPrimary)held=false}
-onblur=()=>held=false
-onkeydown=e=>{if(e.code==='Space'&&!e.repeat)press()}
-onkeyup=e=>{if(e.code==='Space')held=false}
+for(let el of [c,$('run')])el.onpointerdown=e=>{
+ if(e.button===0){e.preventDefault();el.setPointerCapture(e.pointerId);press(e.pointerId)}
+}
+for(let [id,fn] of [['jump',jump],['item',item]]){
+ $(id).onpointerdown=e=>{if(e.button===0){e.preventDefault();fn()}}
+ $(id).onclick=e=>{if(!e.detail)fn()}
+}
+onpointerup=onpointercancel=e=>release(e.pointerId)
+onblur=()=>{runners.clear();release('space')}
+onkeydown=e=>{
+ if($('store').open)return
+ if(['Space','ArrowUp','KeyW','KeyG'].includes(e.code))e.preventDefault()
+ if(e.repeat)return
+ if(e.code==='Space')press('space')
+ if(['ArrowUp','KeyW'].includes(e.code))jump()
+ if(e.code==='KeyG')item()
+}
+onkeyup=e=>{if(e.code==='Space')release('space')}
 oncontextmenu=e=>e.preventDefault()
 requestAnimationFrame(frame)
-</script></html>
+</script></body></html>
 
